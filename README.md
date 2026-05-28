@@ -232,6 +232,6 @@ Para analisar o projeto:
 flutter analyze
 ```
 
-## Autor
+## Autores
 
 Desenvolvido por Gabriel, Lucas, Mateus e Robert como trabalho da disciplina **Desenvolvimento de Aplicativos Móveis**.

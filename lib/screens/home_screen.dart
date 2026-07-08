@@ -6,10 +6,7 @@ import 'market_screen.dart';
 import 'portfolio_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({
-    super.key,
-    required this.userEmail,
-  });
+  const HomeScreen({super.key, required this.userEmail});
 
   final String userEmail;
 
@@ -29,11 +26,17 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => const LoginScreen(),
-      ),
-    );
+    Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
+  }
+
+  IconData get _titleIcon {
+    if (_selectedIndex == 0) {
+      return Icons.show_chart;
+    }
+
+    return Icons.account_balance_wallet_outlined;
   }
 
   String get _title {
@@ -62,7 +65,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_title),
+        title: Row(
+          children: [
+            Icon(_titleIcon, size: 22),
+            const SizedBox(width: 8),
+            Text(_title),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Sair',
@@ -76,10 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onDestinationSelected,
         destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.show_chart),
-            label: 'Mercado',
-          ),
+          NavigationDestination(icon: Icon(Icons.show_chart), label: 'Mercado'),
           NavigationDestination(
             icon: Icon(Icons.account_balance_wallet_outlined),
             label: 'Portfólios',

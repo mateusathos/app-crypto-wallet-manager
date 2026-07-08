@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/portfolio.dart';
 import '../services/api_service.dart';
 import '../services/portfolio_service.dart';
+import '../utils/app_snack_bar.dart';
+import '../utils/portfolio_icons.dart';
 import 'portfolio_detail_screen.dart';
 
 class PortfolioScreen extends StatefulWidget {
@@ -16,11 +18,17 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
   final PortfolioService _portfolioService = PortfolioService();
 
   late Future<List<Portfolio>> _portfoliosFuture;
+  bool _isCreatingPortfolio = false;
+  int? _busyPortfolioId;
 
   @override
   void initState() {
     super.initState();
     _portfoliosFuture = _portfolioService.getPortfolios();
+  }
+
+  void _showMessage(String message) {
+    showFloatingSnackBar(context, message);
   }
 
   Future<void> _refreshPortfolios() async {
@@ -66,19 +74,14 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
 
     return Text(
       '${_formatCurrency(profit)} (${_formatPercentage(percentage)})',
-      style: TextStyle(
-        color: color,
-        fontWeight: FontWeight.w600,
-      ),
+      style: TextStyle(color: color, fontWeight: FontWeight.w600),
     );
   }
 
   Future<void> _openPortfolioDetails(Portfolio portfolio) async {
     final shouldRefresh = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => PortfolioDetailScreen(
-          portfolio: portfolio,
-        ),
+        builder: (_) => PortfolioDetailScreen(portfolio: portfolio),
       ),
     );
 
@@ -87,29 +90,207 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
     }
   }
 
+  Future<void> _renamePortfolio(Portfolio portfolio) async {
+    var typedName = portfolio.name;
+    var selectedIcon = portfolio.icon;
+
+    final result = await showDialog<_PortfolioFormResult>(
+      context: context,
+      builder: (context) {
+        return _PortfolioFormDialog(
+          title: 'Renomear portfólio',
+          submitLabel: 'Salvar',
+          initialName: portfolio.name,
+          initialIcon: portfolio.icon,
+        );
+      },
+    );
+
+    if (result == null) {
+      return;
+    }
+
+    typedName = result.name;
+    selectedIcon = result.icon;
+
+    if (typedName.isEmpty ||
+        (typedName == portfolio.name && selectedIcon == portfolio.icon)) {
+      return;
+    }
+
+    setState(() {
+      _busyPortfolioId = portfolio.id;
+    });
+
+    try {
+      await _portfolioService.renamePortfolio(
+        portfolioId: portfolio.id,
+        name: typedName,
+        icon: selectedIcon,
+      );
+      await _refreshPortfolios();
+      if (!mounted) return;
+
+      _showMessage('Portfólio renomeado.');
+    } on ApiException catch (error) {
+      if (!mounted) return;
+
+      _showMessage(error.message);
+    } catch (_) {
+      if (!mounted) return;
+
+      _showMessage('Não foi possível renomear o portfólio.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyPortfolioId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _confirmDeletePortfolio(Portfolio portfolio) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Excluir portfólio'),
+          content: Text(
+            'Deseja excluir "${portfolio.name}"? Esta ação não pode ser desfeita.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) {
+      return;
+    }
+
+    setState(() {
+      _busyPortfolioId = portfolio.id;
+    });
+
+    try {
+      await _portfolioService.deletePortfolio(portfolio.id);
+      await _refreshPortfolios();
+      if (!mounted) return;
+
+      _showMessage('Portfólio excluído.');
+    } on ApiException catch (error) {
+      if (!mounted) return;
+
+      _showMessage(error.message);
+    } catch (_) {
+      if (!mounted) return;
+
+      _showMessage('Não foi possível excluir o portfólio.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyPortfolioId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _handlePortfolioMenuAction(
+    String action,
+    Portfolio portfolio,
+  ) async {
+    if (action == 'rename') {
+      await _renamePortfolio(portfolio);
+    } else if (action == 'delete') {
+      await _confirmDeletePortfolio(portfolio);
+    }
+  }
+
   Widget _buildPortfolioCard(Portfolio portfolio) {
+    final isBusy = _busyPortfolioId == portfolio.id;
+
     return Card(
-      margin: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 8,
-      ),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _openPortfolioDetails(portfolio),
+        onTap: isBusy ? null : () => _openPortfolioDetails(portfolio),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                portfolio.name,
-                style: Theme.of(context).textTheme.titleMedium,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: Theme.of(
+                      context,
+                    ).colorScheme.primaryContainer,
+                    child: Icon(
+                      portfolioIconData(portfolio.icon),
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      portfolio.name,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  if (isBusy)
+                    const SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    )
+                  else
+                    PopupMenuButton<String>(
+                      tooltip: 'Opções do portfólio',
+                      onSelected: (action) {
+                        _handlePortfolioMenuAction(action, portfolio);
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'rename',
+                          child: ListTile(
+                            leading: Icon(Icons.edit),
+                            title: Text('Renomear'),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            leading: Icon(Icons.delete),
+                            title: Text('Excluir'),
+                          ),
+                        ),
+                      ],
+                      icon: const Icon(Icons.more_vert),
+                    ),
+                ],
               ),
               const SizedBox(height: 12),
-              Text(
-                'Valor atual',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              Text('Valor atual', style: Theme.of(context).textTheme.bodySmall),
               Text(
                 _formatCurrency(portfolio.summary.value),
                 style: Theme.of(context).textTheme.headlineSmall,
@@ -147,10 +328,41 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
       return RefreshIndicator(
         onRefresh: _refreshPortfolios,
         child: ListView(
-          children: const [
-            SizedBox(height: 160),
-            Center(
-              child: Text('Nenhum portfólio encontrado.'),
+          padding: const EdgeInsets.all(24),
+          children: [
+            const SizedBox(height: 120),
+            Icon(
+              Icons.account_balance_wallet_outlined,
+              size: 56,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Crie seu primeiro portfólio',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Organize suas criptomoedas em carteiras e acompanhe valor, lucro e transações.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _isCreatingPortfolio
+                  ? null
+                  : _showCreatePortfolioDialog,
+              icon: _isCreatingPortfolio
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add),
+              label: Text(
+                _isCreatingPortfolio ? 'Criando...' : 'Criar portfólio',
+              ),
             ),
           ],
         ),
@@ -173,9 +385,7 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
       future: _portfoliosFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(),
-          );
+          return const Center(child: CircularProgressIndicator());
         }
 
         if (snapshot.hasError) {
@@ -191,10 +401,7 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                  ),
+                  Text(message, textAlign: TextAlign.center),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: _refreshPortfolios,
@@ -212,30 +419,47 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
   }
 
   Future<void> _showCreatePortfolioDialog() async {
-    final name = await showDialog<String>(
+    final result = await showDialog<_PortfolioFormResult>(
       context: context,
-      builder: (_) => const _CreatePortfolioDialog(),
+      builder: (_) => const _PortfolioFormDialog(
+        title: 'Novo portfólio',
+        submitLabel: 'Criar',
+        initialName: '',
+        initialIcon: 'wallet',
+      ),
     );
 
-    if (name == null || name.isEmpty) {
+    if (result == null || result.name.isEmpty) {
       return;
     }
 
+    setState(() {
+      _isCreatingPortfolio = true;
+    });
+
     try {
-      await _portfolioService.createPortfolio(name);
+      await _portfolioService.createPortfolio(
+        name: result.name,
+        icon: result.icon,
+      );
       await _refreshPortfolios();
+      if (!mounted) return;
+
+      _showMessage('Portfólio criado.');
     } on ApiException catch (error) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message)),
-      );
+      _showMessage(error.message);
     } catch (_) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Não foi possível criar o portfólio.')),
-      );
+      _showMessage('Não foi possível criar o portfólio.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCreatingPortfolio = false;
+        });
+      }
     }
   }
 
@@ -246,38 +470,64 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              Expanded(
-                child: Text(
-                  'Seus portfólios',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
               FilledButton.icon(
-                onPressed: _showCreatePortfolioDialog,
-                icon: const Icon(Icons.add),
-                label: const Text('Novo'),
+                onPressed: _isCreatingPortfolio
+                    ? null
+                    : _showCreatePortfolioDialog,
+                icon: _isCreatingPortfolio
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.add),
+                label: Text(_isCreatingPortfolio ? 'Criando...' : 'Novo'),
               ),
             ],
           ),
         ),
-        Expanded(
-          child: _buildBody(),
-        ),
+        Expanded(child: _buildBody()),
       ],
     );
   }
 }
 
-class _CreatePortfolioDialog extends StatefulWidget {
-  const _CreatePortfolioDialog();
+class _PortfolioFormResult {
+  const _PortfolioFormResult({required this.name, required this.icon});
 
-  @override
-  State<_CreatePortfolioDialog> createState() => _CreatePortfolioDialogState();
+  final String name;
+  final String icon;
 }
 
-class _CreatePortfolioDialogState extends State<_CreatePortfolioDialog> {
+class _PortfolioFormDialog extends StatefulWidget {
+  const _PortfolioFormDialog({
+    required this.title,
+    required this.submitLabel,
+    required this.initialName,
+    required this.initialIcon,
+  });
+
+  @override
+  State<_PortfolioFormDialog> createState() => _PortfolioFormDialogState();
+
+  final String title;
+  final String submitLabel;
+  final String initialName;
+  final String initialIcon;
+}
+
+class _PortfolioFormDialogState extends State<_PortfolioFormDialog> {
   final TextEditingController _controller = TextEditingController();
+  late String _selectedIcon;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.text = widget.initialName;
+    _selectedIcon = widget.initialIcon;
+  }
 
   @override
   void dispose() {
@@ -292,21 +542,50 @@ class _CreatePortfolioDialogState extends State<_CreatePortfolioDialog> {
       return;
     }
 
-    Navigator.of(context).pop(name);
+    Navigator.of(
+      context,
+    ).pop(_PortfolioFormResult(name: name, icon: _selectedIcon));
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Novo portfólio'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _submit(),
-        decoration: const InputDecoration(
-          labelText: 'Nome',
-          hintText: 'Ex: Carteira principal',
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(
+                labelText: 'Nome',
+                hintText: 'Ex: Carteira principal',
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('Ícone', style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final iconCode in portfolioIconCodes)
+                  ChoiceChip(
+                    selected: _selectedIcon == iconCode,
+                    label: Icon(portfolioIconData(iconCode), size: 20),
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedIcon = iconCode;
+                      });
+                    },
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
       actions: [
@@ -316,10 +595,7 @@ class _CreatePortfolioDialogState extends State<_CreatePortfolioDialog> {
           },
           child: const Text('Cancelar'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Criar'),
-        ),
+        FilledButton(onPressed: _submit, child: Text(widget.submitLabel)),
       ],
     );
   }

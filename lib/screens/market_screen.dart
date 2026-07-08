@@ -80,6 +80,22 @@ class _MarketScreenState extends State<MarketScreen> {
     return '$sign${value.toStringAsFixed(2)}%';
   }
 
+  String _formatMarketCap(double value) {
+    if (value >= 1000000000000) {
+      return 'R\$ ${(value / 1000000000000).toStringAsFixed(2)} tri';
+    }
+
+    if (value >= 1000000000) {
+      return 'R\$ ${(value / 1000000000).toStringAsFixed(2)} bi';
+    }
+
+    if (value >= 1000000) {
+      return 'R\$ ${(value / 1000000).toStringAsFixed(2)} mi';
+    }
+
+    return _formatCurrency(value);
+  }
+
   Widget _buildCryptoImage(Cryptocurrency crypto) {
     if (crypto.imageUrl == null || crypto.imageUrl!.isEmpty) {
       return CircleAvatar(
@@ -96,12 +112,127 @@ class _MarketScreenState extends State<MarketScreen> {
     );
   }
 
+  Widget _buildDetailImage(Cryptocurrency crypto) {
+    if (crypto.imageUrl == null || crypto.imageUrl!.isEmpty) {
+      return CircleAvatar(
+        radius: 32,
+        backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: Text(
+          crypto.symbol.isNotEmpty ? crypto.symbol[0].toUpperCase() : '?',
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+      );
+    }
+
+    return CircleAvatar(
+      radius: 32,
+      backgroundColor: Colors.transparent,
+      backgroundImage: NetworkImage(crypto.imageUrl!),
+    );
+  }
+
+  Widget _buildDetailRow({
+    required String label,
+    required String value,
+    Color? valueColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+          Text(
+            value,
+            style: TextStyle(color: valueColor, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showCryptocurrencyDetails(Cryptocurrency crypto) async {
+    final changeColor = crypto.isPositiveChange
+        ? Theme.of(context).colorScheme.secondary
+        : Theme.of(context).colorScheme.error;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    _buildDetailImage(crypto),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            crypto.name,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            crypto.symbol.toUpperCase(),
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                _buildDetailRow(
+                  label: 'Preço atual',
+                  value: _formatCurrency(crypto.currentPrice),
+                ),
+                _buildDetailRow(
+                  label: 'Variação 24h',
+                  value: _formatPercentage(crypto.priceChangePercentage24h),
+                  valueColor: changeColor,
+                ),
+                _buildDetailRow(
+                  label: 'Market cap',
+                  value: _formatMarketCap(crypto.currentMarketcap),
+                ),
+                _buildDetailRow(
+                  label: 'Última atualização',
+                  value: crypto.lastUpdatedFormatted.isEmpty
+                      ? 'Não informado'
+                      : crypto.lastUpdatedFormatted,
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Fechar'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildCryptoTile(Cryptocurrency crypto) {
     final changeColor = crypto.isPositiveChange
         ? Theme.of(context).colorScheme.secondary
         : Theme.of(context).colorScheme.error;
 
     return ListTile(
+      onTap: () => _showCryptocurrencyDetails(crypto),
       leading: _buildCryptoImage(crypto),
       title: Text(
         crypto.name,
@@ -109,9 +240,7 @@ class _MarketScreenState extends State<MarketScreen> {
       ),
       subtitle: Text(
         crypto.symbol.toUpperCase(),
-        style: TextStyle(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
+        style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
       trailing: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -119,10 +248,7 @@ class _MarketScreenState extends State<MarketScreen> {
         children: [
           Text(
             _formatCurrency(crypto.currentPrice),
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
           Text(
@@ -161,9 +287,7 @@ class _MarketScreenState extends State<MarketScreen> {
           if (filteredCryptocurrencies.isEmpty)
             const SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(
-                child: Text('Nenhuma criptomoeda encontrada.'),
-              ),
+              child: Center(child: Text('Nenhuma criptomoeda encontrada.')),
             )
           else
             SliverList.separated(
@@ -183,9 +307,7 @@ class _MarketScreenState extends State<MarketScreen> {
       future: _cryptocurrenciesFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(),
-          );
+          return const Center(child: CircularProgressIndicator());
         }
 
         if (snapshot.hasError) {
@@ -201,10 +323,7 @@ class _MarketScreenState extends State<MarketScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                  ),
+                  Text(message, textAlign: TextAlign.center),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: _refreshCryptocurrencies,

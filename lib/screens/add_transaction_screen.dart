@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/cryptocurrency.dart';
 import '../models/portfolio.dart';
+import '../models/transaction.dart';
 import '../services/api_service.dart';
 import '../services/cryptocurrency_service.dart';
 import '../services/portfolio_service.dart';
@@ -10,9 +11,11 @@ class AddTransactionScreen extends StatefulWidget {
   const AddTransactionScreen({
     super.key,
     required this.portfolio,
+    this.transaction,
   });
 
   final Portfolio portfolio;
+  final Transaction? transaction;
 
   @override
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -34,15 +37,43 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   bool _saving = false;
   String? _errorMessage;
+  bool get _isEditing => widget.transaction != null;
 
   @override
   void initState() {
     super.initState();
-    _cryptocurrenciesFuture = _cryptocurrencyService.getCryptocurrencies();
+    final transaction = widget.transaction;
+
+    _quantityController.addListener(_refreshEstimatedTotal);
+    _priceController.addListener(_refreshEstimatedTotal);
+
+    if (transaction != null) {
+      _selectedType = transaction.type;
+      _selectedDate = transaction.date;
+      _quantityController.text = transaction.quantity.toString();
+      _priceController.text = transaction.price.toString();
+    }
+
+    _cryptocurrenciesFuture = _cryptocurrencyService.getCryptocurrencies().then(
+      (cryptocurrencies) {
+        if (transaction != null) {
+          for (final crypto in cryptocurrencies) {
+            if (crypto.id == transaction.cryptocurrency.id) {
+              _selectedCryptocurrency = crypto;
+              break;
+            }
+          }
+        }
+
+        return cryptocurrencies;
+      },
+    );
   }
 
   @override
   void dispose() {
+    _quantityController.removeListener(_refreshEstimatedTotal);
+    _priceController.removeListener(_refreshEstimatedTotal);
     _searchController.dispose();
     _quantityController.dispose();
     _priceController.dispose();
@@ -112,6 +143,52 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     return double.tryParse(normalized);
   }
 
+  void _refreshEstimatedTotal() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  String _formatCurrency(double value) {
+    final fixed = value.toStringAsFixed(2);
+    final parts = fixed.split('.');
+    final integerPart = parts[0];
+    final decimalPart = parts[1];
+
+    final buffer = StringBuffer();
+
+    for (int i = 0; i < integerPart.length; i++) {
+      final positionFromEnd = integerPart.length - i;
+
+      buffer.write(integerPart[i]);
+
+      if (positionFromEnd > 1 && positionFromEnd % 3 == 1) {
+        buffer.write('.');
+      }
+    }
+
+    return 'R\$ ${buffer.toString()},$decimalPart';
+  }
+
+  double? get _estimatedTotal {
+    final quantity = _parseNumber(_quantityController.text);
+    final price = _parseNumber(_priceController.text);
+
+    if (quantity == null || quantity <= 0 || price == null || price <= 0) {
+      return null;
+    }
+
+    return quantity * price;
+  }
+
+  void _selectCryptocurrency(Cryptocurrency crypto) {
+    setState(() {
+      _selectedCryptocurrency = crypto;
+      _priceController.text = crypto.currentPrice.toStringAsFixed(2);
+      _errorMessage = null;
+    });
+  }
+
   Future<void> _submit() async {
     final cryptocurrency = _selectedCryptocurrency;
     final quantity = _parseNumber(_quantityController.text);
@@ -144,14 +221,25 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     });
 
     try {
-      await _portfolioService.createTransaction(
-        portfolioId: widget.portfolio.id,
-        cryptocurrencyId: cryptocurrency.id,
-        type: _selectedType,
-        quantity: quantity,
-        price: price,
-        date: _selectedDate,
-      );
+      if (_isEditing) {
+        await _portfolioService.updateTransaction(
+          transactionId: widget.transaction!.id,
+          cryptocurrencyId: cryptocurrency.id,
+          type: _selectedType,
+          quantity: quantity,
+          price: price,
+          date: _selectedDate,
+        );
+      } else {
+        await _portfolioService.createTransaction(
+          portfolioId: widget.portfolio.id,
+          cryptocurrencyId: cryptocurrency.id,
+          type: _selectedType,
+          quantity: quantity,
+          price: price,
+          date: _selectedDate,
+        );
+      }
 
       if (!mounted) {
         return;
@@ -193,9 +281,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         ),
         Expanded(
           child: filteredCryptocurrencies.isEmpty
-              ? const Center(
-                  child: Text('Nenhum ativo encontrado.'),
-                )
+              ? const Center(child: Text('Nenhum ativo encontrado.'))
               : ListView.separated(
                   itemCount: filteredCryptocurrencies.length,
                   separatorBuilder: (_, index) => const Divider(height: 1),
@@ -206,16 +292,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                       leading: _buildCryptoImage(crypto),
                       title: Text(
                         crypto.name,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       subtitle: Text(crypto.symbol.toUpperCase()),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () {
-                        setState(() {
-                          _selectedCryptocurrency = crypto;
-                        });
+                        _selectCryptocurrency(crypto);
                       },
                     );
                   },
@@ -226,7 +308,34 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Widget _buildTypeSelector() {
+    final selectedColor = _selectedType == 'venda'
+        ? Theme.of(context).colorScheme.error
+        : Theme.of(context).colorScheme.secondary;
+
     return SegmentedButton<String>(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return selectedColor;
+          }
+
+          return null;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.white;
+          }
+
+          return null;
+        }),
+        iconColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.white;
+          }
+
+          return null;
+        }),
+      ),
       segments: const [
         ButtonSegment(
           value: 'compra',
@@ -258,9 +367,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         leading: _buildCryptoImage(crypto),
         title: Text(
           crypto.name,
-          style: const TextStyle(
-            fontWeight: FontWeight.w600,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(crypto.symbol.toUpperCase()),
         trailing: TextButton(
@@ -273,6 +380,52 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   });
                 },
           child: const Text('Trocar'),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEstimatedTotalCard() {
+    final total = _estimatedTotal;
+    final isSell = _selectedType == 'venda';
+    final color = isSell
+        ? Theme.of(context).colorScheme.error
+        : Theme.of(context).colorScheme.secondary;
+
+    return Card(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(
+              isSell ? Icons.arrow_upward : Icons.arrow_downward,
+              color: color,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Total estimado',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    total == null
+                        ? 'Informe quantidade e preço'
+                        : _formatCurrency(total),
+                    style: TextStyle(
+                      color: total == null ? null : color,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -293,19 +446,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         const SizedBox(height: 16),
         TextField(
           controller: _quantityController,
-          keyboardType: const TextInputType.numberWithOptions(
-            decimal: true,
-          ),
-          decoration: const InputDecoration(
-            labelText: 'Quantidade',
-          ),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Quantidade'),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _priceController,
-          keyboardType: const TextInputType.numberWithOptions(
-            decimal: true,
-          ),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(
             labelText: 'Preço por moeda',
             prefixText: 'R\$ ',
@@ -318,19 +465,25 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           label: Text(_formatDate(_selectedDate)),
         ),
         const SizedBox(height: 16),
+        _buildEstimatedTotalCard(),
+        const SizedBox(height: 16),
         if (_errorMessage != null) ...[
           Text(
             _errorMessage!,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.error,
-            ),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
           const SizedBox(height: 12),
         ],
         FilledButton(
           onPressed: _saving ? null : _submit,
-          child: Text(_saving ? 'Salvando...' : 'Adicionar transação'),
+          child: Text(
+            _saving
+                ? 'Salvando...'
+                : _isEditing
+                ? 'Salvar alterações'
+                : 'Adicionar transação',
+          ),
         ),
       ],
     );
@@ -341,9 +494,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       future: _cryptocurrenciesFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(),
-          );
+          return const Center(child: CircularProgressIndicator());
         }
 
         if (snapshot.hasError) {
@@ -374,15 +525,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       return 'Selecionar ativo';
     }
 
-    return 'Adicionar transação';
+    return _isEditing ? 'Editar transação' : 'Adicionar transação';
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_title),
-      ),
+      appBar: AppBar(title: Text(_title)),
       body: _buildBody(),
     );
   }

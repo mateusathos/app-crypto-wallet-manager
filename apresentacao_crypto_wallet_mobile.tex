@@ -1,0 +1,75 @@
+\documentclass[aspectratio=169]{beamer}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\title{Crypto Wallet Manager Mobile}
+\subtitle{Aplicativo Flutter para gerenciamento de portfólios de criptomoedas}
+\author{Gabriel, Lucas, Mateus e Robert}
+\institute{IFMG -- Desenvolvimento de Aplicativos Móveis}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Objetivo do Sistema}
+  \begin{itemize}
+    \item Acompanhar criptomoedas pelo celular.
+    \item Gerenciar portfólios pessoais de criptoativos.
+    \item Registrar transações de compra e venda.
+    \item Reutilizar a API Flask e o banco Turso da aplicação web.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Principais Funcionalidades}
+  \begin{itemize}
+    \item Login, cadastro e sessão persistente.
+    \item Mercado com busca, preço atual e variação 24h.
+    \item Criação, edição e exclusão de portfólios com ícones.
+    \item Visão geral: valor, lucro/prejuízo e ativos.
+    \item CRUD de transações de compra e venda.
+    \item Detalhes de criptomoedas e feedback visual ao usuário.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Arquitetura Geral}
+  \centering
+  \begin{block}{Fluxo principal}
+    \centering
+    Flutter Mobile $\longrightarrow$ API Flask $\longrightarrow$ Turso/libSQL
+  \end{block}
+
+  \vspace{0.35cm}
+
+  \begin{itemize}
+    \item \textbf{Flutter}: interface mobile e interação com o usuário.
+    \item \textbf{API Flask}: autenticação, validações e regras de negócio.
+    \item \textbf{Turso}: persistência dos usuários, portfólios e transações.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Organização do App}
+  \begin{itemize}
+    \item \textbf{models}: usuário, moeda, portfólio e transação.
+    \item \textbf{services}: chamadas HTTP e comunicação com a API.
+    \item \textbf{screens}: telas de login, mercado, portfólios e transações.
+    \item \textbf{utils}: helpers visuais, ícones e mensagens flutuantes.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Decisões de Engenharia}
+  \begin{itemize}
+    \item O app não acessa o Turso diretamente.
+    \item As regras de negócio ficam centralizadas no Flask.
+    \item A sessão é mantida com cookie salvo localmente.
+    \item A versão mobile reaproveita a mesma base da web.
+    \item O APK usa permissão de internet para consumir a API online.
+  \end{itemize}
+\end{frame}
+
+\end{document}
